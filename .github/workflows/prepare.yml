@@ -1,0 +1,27 @@
+name: Prepare Vue sources
+on:
+  push:
+    branches: [prepare-vue-ts]
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Apply reviewed changes to main and pin dependencies
+        run: |
+          cp portal.patch ../portal.patch
+          git switch -c vue-ts origin/main
+          git apply --index ../portal.patch
+          npm install --package-lock-only --ignore-scripts --no-audit
+          git add package-lock.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Build Vue SFC portal with typed client, SQL migrations, Swagger and Playwright'
+          git push origin HEAD:refs/heads/vue-ts
