@@ -97,3 +97,4 @@ li:not(:last-child):after{top:25px;left:11px;width:2px;height:8px}
 .bill strong{font-size:29px;margin-top:10px}
 .bill .flex{font-size:12px}
 }
+footer .docs,footer .docs:hover{display:inline-block;background:none;color:var(--blue);text-decoration:underline}

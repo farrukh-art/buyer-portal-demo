@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {view,money} from './model.mjs'
+import {view,money} from './backend/domain/order.mjs'
 const order=JSON.parse(readFileSync('order.json'))
 const initial=view(order,0)
 assert.equal(initial.total,null)
@@ -18,8 +18,8 @@ for(const stage of [1,2,3]){
 assert.equal(readFileSync(order.invoice.filename).subarray(0,5).toString(),'%PDF-')
 
 import test from 'node:test'
-import {api} from './api.mjs'
-import {openStore} from './storage.mjs'
+import {api} from './backend/http/orders.mjs'
+import {openStore} from './backend/db/store.mjs'
 test('API: isolated sessions, approval, concurrency and invoice',async t=>{
   const store=await openStore(process.env.TEST_DATABASE_URL)
   t.after(()=>store.close())
@@ -44,4 +44,19 @@ test('API: isolated sessions, approval, concurrency and invoice',async t=>{
   assert.equal((await call(cookie,'/advance',{revision:2})).status,409)
   await call(cookie,'/scenario',{stage:0,revision:2})
   assert.equal((await call(cookie,'/invoice')).status,409)
+})
+
+test('PostgreSQL migrations are repeatable and preserve existing rows',{skip:!process.env.TEST_DATABASE_URL},async t=>{
+  const {Pool}=await import('pg')
+  const {migrate}=await import('./backend/db/migrate.mjs')
+  const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL})
+  t.after(()=>pool.end())
+  const before=await pool.query('SELECT * FROM snapshots ORDER BY id')
+  assert.ok(before.rowCount>0)
+  assert.deepEqual(await migrate(pool),[])
+  const after=await pool.query('SELECT * FROM snapshots ORDER BY id')
+  assert.deepEqual(after.rows,before.rows)
+  assert.deepEqual((await pool.query('SELECT name FROM schema_migrations ORDER BY name')).rows.map(r=>r.name),
+    ['001_snapshots.sql','002_expiration.sql'])
+  assert.ok((await pool.query("SELECT to_regclass('snapshots_expiration_idx') AS idx")).rows[0].idx)
 })

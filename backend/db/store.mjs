@@ -1,9 +1,10 @@
+import {migrate} from './migrate.mjs'
 // One isolated snapshot per anonymous demo. Compare-and-swap prevents lost updates.
 export async function openStore(url, path = ':memory:') {
   if (url) {
     const {Pool} = await import('pg')
     const pool = new Pool({connectionString:url,max:4})
-    await pool.query('CREATE TABLE IF NOT EXISTS snapshots (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, data JSONB NOT NULL, expires BIGINT NOT NULL)')
+    await migrate(pool)
     return {
       async read(id) {
         const {rows} = await pool.query('SELECT data FROM snapshots WHERE id=$1 AND expires>$2',[id,Date.now()])

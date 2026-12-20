@@ -1,19 +1,19 @@
+import {docs} from './http/docs.mjs'
+import {readdirSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
-import {openStore} from './storage.mjs'
-import {api} from './api.mjs'
+import {openStore} from './db/store.mjs'
+import {api} from './http/orders.mjs'
 
 const store=await openStore(process.env.DATABASE_URL,process.env.DB_FILE||'buyer.sqlite')
 const handle=api(store)
 const assets=new Map()
-for(const [path,file,type] of [
-  ['/','index.html','text/html'],['/style.css','style.css','text/css'],
-  ['/app.mjs','app.mjs','text/javascript'],['/model.mjs','model.mjs','text/javascript'],
-  ['/vue.js','node_modules/vue/dist/vue.esm-browser.prod.js','text/javascript']
-]){
-  let data=readFileSync(new URL(file,import.meta.url))
-  if(path==='/')data=Buffer.from(data.toString().replace('data-mode="static"','data-mode="api"'))
-  assets.set(path,{data,type})
+docs(assets)
+const dist=new URL('../dist/',import.meta.url)
+assets.set('/',{type:'text/html',data:readFileSync(new URL('index.html',dist))})
+for(const file of readdirSync(new URL('assets/',dist))){
+  const type=file.endsWith('.css')?'text/css':'text/javascript'
+  assets.set('/assets/'+file,{type,data:readFileSync(new URL('assets/'+file,dist))})
 }
 const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff')

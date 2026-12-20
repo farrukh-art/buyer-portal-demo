@@ -1,10 +1,18 @@
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+RUN npm run build && npm test && npm prune --omit=dev
+
 FROM node:24-alpine
 WORKDIR /app
-COPY package.json ./
-RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund && mkdir /data && chown node /data
-COPY *.mjs *.html *.css order.json invoice-demo.pdf ./
-ENV DB_FILE=/data/buyer.sqlite
+ENV NODE_ENV=production DB_FILE=/data/buyer.sqlite
+RUN mkdir /data && chown node /data
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY backend ./backend
+COPY order.json invoice-demo.pdf package.json ./
 USER node
-RUN npm test
 EXPOSE 8080
-CMD ["npm","start"]
+CMD ["node","backend/server.mjs"]

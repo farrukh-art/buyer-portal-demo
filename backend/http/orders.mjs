@@ -1,8 +1,8 @@
 import {readFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
-import {view} from './model.mjs'
+import {view} from '../domain/order.mjs'
 
-const load = name => readFileSync(new URL(name,import.meta.url))
+const load = name => readFileSync(new URL('../../'+name,import.meta.url))
 const order=JSON.parse(load('order.json'))
 const invoice=load(order.invoice.filename)
 const base='/api/orders/'+order.number
@@ -35,7 +35,7 @@ export function api(store) {
       return new Response(invoice,{headers:{'content-type':'application/pdf','content-disposition':'attachment; filename="invoice-demo.pdf"'}})
     }
     if(request.method!=='POST'||![base+'/advance',base+'/scenario'].includes(path))return fail(405)
-    if(request.headers.get('content-type')!=='application/json')return fail(415)
+    if((request.headers.get('content-type')??'').split(';')[0]!=='application/json')return fail(415)
     const body=await request.json().catch(()=>null)
     if(!body || !Number.isInteger(body.revision))return fail(400)
     if(body.revision!==state.revision)return fail(409)

@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS snapshots (
+  id TEXT PRIMARY KEY,
+  revision INTEGER NOT NULL,
+  data JSONB NOT NULL,
+  expires BIGINT NOT NULL
+);
