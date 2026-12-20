@@ -1,0 +1,58 @@
+name: CI
+on:
+  push:
+    branches: [main, vue-ts]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: buyer
+          POSTGRES_PASSWORD: ci-demo
+          POSTGRES_DB: buyer
+        ports: ['5432:5432']
+        options: --health-cmd 'pg_isready -U buyer' --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgres://buyer:ci-demo@127.0.0.1:5432/buyer
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Check TypeScript and build Vue
+        run: npm run build
+      - name: SQLite and API
+        run: npm test
+      - name: PostgreSQL migrations and API
+        run: |
+          npm run migrate
+          TEST_DATABASE_URL="$DATABASE_URL" npm test
+      - name: Browser dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Playwright desktop and mobile
+        run: npm run e2e
+      - name: Build static demo
+        run: npm run build:pages
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-pages
+  pages:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
