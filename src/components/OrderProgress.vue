@@ -15,7 +15,7 @@ const title=computed(()=>[
 <template>
 <section class="status">
     <ol>
-      <li v-for="(name,index) in steps" :key="index" :class="{done:index<stage,now:index===stage}" :aria-current="index===stage?'step':null">
+      <li v-for="(name,index) in steps" :key="index" :class="{done:index<stage,now:index===stage}" :aria-current="index===stage?'step':undefined">
         <i>{{ index < stage?'✓':index+1 }}</i>{{ name }}
       </li>
     </ol>
