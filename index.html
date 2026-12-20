@@ -1,24 +1,80 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-mode="static">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Заявка №853933 · Снаб</title>
 <link rel="stylesheet" href="style.css">
+<body>
+<div id="loading" class="wrap">Загружаем заявку…</div>
+<div id="app" hidden>
 <header><div class="wrap flex">
 <strong><svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true"><path fill="#2458ec" d="M1 9 17 0 33 9 17 18ZM1 13 17 22 33 13V26L17 35 1 26Z"/></svg>Снаб</strong>
 <span class="caption">Кабинет покупателя</span>
-<button id="company" disabled><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V3h11v18m0-13h4v13M9 7h3m-3 4h3m-3 4h3"/></svg><span>Реквизиты</span>⌄</button>
+<button id="company" @click="details.showModal()"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V3h11v18m0-13h4v13M9 7h3m-3 4h3m-3 4h3"/></svg><span>{{ payer.name }}</span>⌄</button>
 </div></header>
 <main class="wrap">
 <div class="flex title"><h1>Заявка №853933</h1>
-<label>Демо <select id="scenario" aria-label="Сценарий демонстрации" disabled></select></label></div>
-<div id="overview" aria-live="polite">Загружаем заявку…</div>
-<section id="goods" hidden>
-<div class="flex tools"><h2>Позиции заявки</h2><div id="filters"></div></div>
-<div id="list"></div>
+<label>Демо <select id="scenario" aria-label="Сценарий демонстрации" :value="stage" :disabled="busy" @change="update('scenario',Number($event.target.value))">
+<option v-for="(label,index) in steps" :key="index" :value="index">{{ label }}</option>
+</select></label></div>
+<p v-if="error" role="alert">{{ error }} <button @click="reload">Обновить</button></p>
+<div id="overview" aria-live="polite">
+  <section class="status">
+    <ol>
+      <li v-for="(name,index) in steps" :key="index" :class="{done:index<stage,now:index===stage}" :aria-current="index===stage?'step':null">
+        <i>{{ index&lt;stage?'✓':index+1 }}</i>{{ name }}
+      </li>
+    </ol>
+    <div class="detail">
+      <h2>{{ title }}</h2>
+      <p>{{ guidance[stage] }}</p>
+      <button v-if="stage===1 || stage===2" :disabled="busy" @click="update('advance')">
+        {{ stage===1?'Проверить предложение':'Подтвердить 9 позиций' }} →
+      </button>
+      <p v-if="state.approval">Согласование сохранено · {{ new Date(state.approval.at).toLocaleString('ru-RU') }}</p>
+    </div>
+  </section>
+  <section class="bill">
+    <div class="flex">Счёт {{ stage?'№ '+state.invoice:'' }}<small>{{ state.payment }}</small></div>
+    <strong>{{ state.total==null?'Ожидаем цены':money(state.total) }}</strong>
+    <p>{{ stage?'За 9 позиций. После подбора 10-й общая сумма может измениться.':'Счёт появится после подбора товаров.' }}</p>
+    <a v-if="stage" download="invoice-demo.pdf" :href="invoiceUrl">
+      <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+      Скачать счёт <span>PDF</span>
+    </a>
+  </section>
+</div>
+<section id="goods">
+  <div class="flex tools"><h2>Позиции заявки</h2>
+    <div id="filters">
+      <button v-for="tab in filters" :key="tab.key" :aria-pressed="filter===tab.key" :disabled="!tab.count" @click="filter=tab.key">
+        {{ tab.name }} <b>{{ tab.count }}</b>
+      </button>
+    </div>
+  </div>
+  <div class="row head"><span>№</span><span>Ваша заявка</span><span>Предложение поставщика</span><span>Кол-во</span><span>Цена за ед.</span><span>Сумма</span><span>Отгрузка после оплаты</span></div>
+  <article v-for="i in rows" :key="i.id" class="row">
+    <span class="number">{{ String(i.id).padStart(2,'0') }}</span>
+    <div data-label="Ваша заявка">{{ i.clientName }}</div>
+    <div data-label="Предложение поставщика">
+      <template v-if="i.status==='matched'">{{ i.supplierName }}<em>{{ i.supplierSku }}</em></template>
+      <template v-else><small>В подборе</small><em>В сумму не входит</em></template>
+    </div>
+    <span data-label="Кол-во">{{ i.quantity }} {{ i.unit }}</span>
+    <span data-label="Цена за ед.">{{ money(i.unitPriceKopecks) }}</span>
+    <b data-label="Сумма">{{ money(i.lineTotalKopecks) }}</b>
+    <span data-label="Отгрузка после оплаты">{{ i.shippingEta?.replace(' после оплаты','').replace('-','–') || 'Уточняется' }}</span>
+  </article>
 </section>
-<footer>Учебный кабинет · Все данные вымышлены. Счёт не предназначен для оплаты.</footer>
+<footer>Учебный кабинет · Все данные вымышлены. Счёт не предназначен для оплаты.<br>
+{{ server ? 'Серверный режим · Смена сценария сбрасывает согласование' : 'Деморежим · Изменения действуют до перезагрузки' }}</footer>
 </main>
-<dialog aria-labelledby="heading"><form method="dialog"><button aria-label="Закрыть">×</button></form><h2 id="heading">Покупатель и плательщик</h2><dl></dl></dialog>
-<script type="module" src="app.mjs"></script>
+<dialog ref="details" aria-labelledby="heading">
+<form method="dialog"><button aria-label="Закрыть">×</button></form>
+<h2 id="heading">Покупатель и плательщик</h2>
+<dl><template v-for="(value,key) in fields" :key="key"><dt>{{ key }}</dt><dd>{{ value }}</dd></template></dl>
+</dialog>
+</div>
+<script type="module" src="./app.mjs?v=3"></script>
+</body>
 </html>
