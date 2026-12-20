@@ -13,7 +13,7 @@ const fields=computed(()=>({
 <header><div class="wrap flex">
 <strong><svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true"><path fill="#2458ec" d="M1 9 17 0 33 9 17 18ZM1 13 17 22 33 13V26L17 35 1 26Z"/></svg>Снаб</strong>
 <span class="caption">Кабинет покупателя</span>
-<button id="company" @click="details?.showModal()"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V3h11v18m0-13h4v13M9 7h3m-3 4h3m-3 4h3"/></svg><span>{{ payer.name }}</span>⌄</button>
+<button id="company" aria-haspopup="dialog" @click="details?.showModal()"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V3h11v18m0-13h4v13M9 7h3m-3 4h3m-3 4h3"/></svg><span>{{ payer.name }}</span></button>
 </div></header>
 <dialog ref="details" aria-labelledby="heading">
 <form method="dialog"><button aria-label="Закрыть">×</button></form>
