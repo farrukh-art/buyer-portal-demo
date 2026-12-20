@@ -8,20 +8,23 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Apply reviewed changes to main and pin dependencies
+      - name: Refresh dependencies and fix optional ARIA value
         run: |
-          cp portal.patch ../portal.patch
-          git switch -c vue-ts origin/main
-          git apply --index ../portal.patch
-          npm install --package-lock-only --ignore-scripts --no-audit
-          git add package-lock.json
+          git switch -c vue-ts origin/vue-ts
+          sed -i "s/'step':null/'step':undefined/" src/components/OrderProgress.vue
+          npm install --package-lock-only --ignore-scripts --save-exact swagger-ui-dist@latest pg@8 vue@3
+          npm install --package-lock-only --ignore-scripts -D --save-exact @playwright/test@latest vite@latest @vitejs/plugin-vue@latest vue-tsc@latest
+          npm audit || true
+          git add package.json package-lock.json src/components/OrderProgress.vue
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Build Vue SFC portal with typed client, SQL migrations, Swagger and Playwright'
+          git commit -m 'Update pinned dependencies and omit aria-current on inactive steps'
           git push origin HEAD:refs/heads/vue-ts
+          npm ci
+          npm run build
