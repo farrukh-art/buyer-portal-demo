@@ -19,7 +19,7 @@ jobs:
           POSTGRES_PASSWORD: ci-demo
           POSTGRES_DB: buyer
         ports: ['5432:5432']
-        options: --health-cmd 'pg_isready -U buyer' --health-interval 3s --health-timeout 3s --health-retries 15
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
     env:
       DATABASE_URL: postgres://buyer:ci-demo@127.0.0.1:5432/buyer
     steps:
