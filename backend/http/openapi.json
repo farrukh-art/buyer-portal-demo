@@ -1,0 +1,347 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Снаб",
+    "version": "2.0.0",
+    "description": "Сначала выполните GET заявки. Браузер сохранит cookie. Для POST используйте текущую revision. Суммы в копейках. Этапы 0–3 соответствуют приёму, подбору, согласованию и подтверждению."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Состояние сервиса",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/853933": {
+      "get": {
+        "summary": "Заявка и демосессия",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/853933/advance": {
+      "post": {
+        "summary": "Открыть согласование или подтвердить выбранную часть",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "revision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректная версия"
+          },
+          "401": {
+            "description": "Сессия истекла"
+          },
+          "409": {
+            "description": "Обновите заявку"
+          },
+          "415": {
+            "description": "Нужен JSON"
+          },
+          "422": {
+            "description": "Неизвестный этап"
+          }
+        }
+      }
+    },
+    "/api/orders/853933/scenario": {
+      "post": {
+        "summary": "Переключить сценарий и сбросить согласование",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer"
+                  },
+                  "stage": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1,
+                      2,
+                      3
+                    ]
+                  }
+                },
+                "required": [
+                  "revision",
+                  "stage"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректная версия"
+          },
+          "401": {
+            "description": "Сессия истекла"
+          },
+          "409": {
+            "description": "Обновите заявку"
+          },
+          "415": {
+            "description": "Нужен JSON"
+          },
+          "422": {
+            "description": "Неизвестный этап"
+          }
+        }
+      }
+    },
+    "/api/orders/853933/invoice": {
+      "get": {
+        "summary": "Скачать учебный счёт",
+        "responses": {
+          "200": {
+            "description": "Счёт",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сессия истекла"
+          },
+          "409": {
+            "description": "Счёт ещё не выставлен"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Snapshot": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "payer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "inn": {
+                "type": "string"
+              },
+              "kpp": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "inn",
+              "kpp",
+              "address",
+              "email"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "invoice": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "payment": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "nullable": true
+          },
+          "approval": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "total": {
+                "type": "integer"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "ids",
+              "total",
+              "at"
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "number",
+          "stage",
+          "revision",
+          "payer",
+          "items",
+          "invoice",
+          "count",
+          "pending",
+          "payment",
+          "total",
+          "approval"
+        ]
+      },
+      "Item": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "pending"
+            ]
+          },
+          "supplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierSku": {
+            "type": "string",
+            "nullable": true
+          },
+          "unitPriceKopecks": {
+            "type": "integer",
+            "nullable": true
+          },
+          "lineTotalKopecks": {
+            "type": "integer",
+            "nullable": true
+          },
+          "shippingEta": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "clientName",
+          "quantity",
+          "unit",
+          "status"
+        ]
+      }
+    }
+  }
+}
