@@ -1,6 +1,6 @@
 # Снаб · кабинет покупателя
 
-[Открыть демо](https://farrukh-art.github.io/buyer-portal-demo/)
+[Основное демо · Vue + Node.js + SQLite](https://buyer-portal-demo.onrender.com/) · [Резервное демо · Vue + JSON](https://farrukh-art.github.io/buyer-portal-demo/)
 
 Выберите сценарий в меню «Демо». По умолчанию открыта заявка №853933 на этапе подбора. Нажмите название организации для просмотра реквизитов. Фильтр «В подборе» покажет, чего пока нет в счёте.
 
