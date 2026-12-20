@@ -98,3 +98,30 @@ li:not(:last-child):after{top:25px;left:11px;width:2px;height:8px}
 .bill .flex{font-size:12px}
 }
 footer .docs,footer .docs:hover{display:inline-block;background:none;color:var(--blue);text-decoration:underline}
+
+/* Shared indicator for the company and scenario controls. */
+#company, #scenario {
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 6 4.5 4.5L12.5 6' fill='none' stroke='%235e6c82' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+#company {
+  border-radius: 9px;
+  padding: 8px;
+}
+#company::after {
+  content: "";
+  flex: 0 0 16px;
+  height: 16px;
+  background: var(--chevron) center / contain no-repeat;
+}
+#scenario {
+  appearance: none;
+  padding-right: 38px;
+  background: white var(--chevron) right 12px center / 16px 16px no-repeat;
+}
+#company:focus-visible, #scenario:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  #scenario { appearance: auto; background-image: none; padding-right: 8px; }
+}
