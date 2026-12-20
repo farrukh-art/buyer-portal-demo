@@ -1,0 +1,1793 @@
+diff --git a/.dockerignore b/.dockerignore
+new file mode 100644
+index 0000000..d14194f
+--- /dev/null
++++ b/.dockerignore
+@@ -0,0 +1,9 @@
++node_modules/
++*.sqlite*
++.env*
++dist/
++dist-pages/
++playwright-report/
++test-results/
++.git
++.github
+diff --git a/.gitignore b/.gitignore
+index 885fcbd..9ef10e0 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,3 +1,7 @@
+ node_modules/
+ *.sqlite*
+ .env*
++dist/
++dist-pages/
++playwright-report/
++test-results/
+diff --git a/AI_USAGE.md b/AI_USAGE.md
+new file mode 100644
+index 0000000..7f7dcf0
+--- /dev/null
++++ b/AI_USAGE.md
+@@ -0,0 +1,14 @@
++# Как использовался Codex
++
++Задача кандидата состояла в выборе направления, постановке задач, уточнении стека и согласовании публикации. Кандидат настоял на Vue и серверной части, затем запросил TypeScript, Vite, компоненты, миграции, Swagger и автоматизацию проверок.
++
++Codex разобрал исходные JSON и PDF, предложил частичное согласование, сгенерировал основную часть кода и тестов, подготовил Docker и рабочий процесс GitHub Actions, выполнял публикацию и проверки. Доступ к хостингу подтвердил кандидат. Приложение не обращается к языковым моделям.
++
++## Что проверять при ревью
++
++- Сумма девяти строк совпадает со счётом. Строка без цены не приравнивается к нулю.
++- Подтверждение сохраняет состав предложения. Клиент не задаёт сумму, а статус оплаты не меняется.
++- Две конкурирующие записи с одной версией не могут одновременно завершиться успешно.
++- Смена демонстрационного этапа сбрасывает подтверждение. Это функция стенда.
++- Проверки PostgreSQL относятся к тестовой базе GitHub Actions. На Render используется SQLite на временном диске.
++- Автотесты находятся в test.mjs и e2e. Результаты прогонов доступны во вкладке Actions.
+diff --git a/Dockerfile b/Dockerfile
+index 7160434..c0c0c0f 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -1,10 +1,18 @@
++FROM node:24-alpine AS build
++WORKDIR /app
++COPY package*.json ./
++RUN npm ci --no-audit --no-fund
++COPY . .
++RUN npm run build && npm test && npm prune --omit=dev
++
+ FROM node:24-alpine
+ WORKDIR /app
+-COPY package.json ./
+-RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund && mkdir /data && chown node /data
+-COPY *.mjs *.html *.css order.json invoice-demo.pdf ./
+-ENV DB_FILE=/data/buyer.sqlite
++ENV NODE_ENV=production DB_FILE=/data/buyer.sqlite
++RUN mkdir /data && chown node /data
++COPY --from=build /app/node_modules ./node_modules
++COPY --from=build /app/dist ./dist
++COPY backend ./backend
++COPY order.json invoice-demo.pdf package.json ./
+ USER node
+-RUN npm test
+ EXPOSE 8080
+-CMD ["npm","start"]
++CMD ["node","backend/server.mjs"]
+diff --git a/README.md b/README.md
+index d8fa150..1fbcbd1 100644
+--- a/README.md
++++ b/README.md
+@@ -4,21 +4,31 @@
+ 
+ Выберите сценарий в меню «Демо». По умолчанию открыта заявка №853933 на этапе подбора. Нажмите название организации для просмотра реквизитов. Фильтр «В подборе» покажет, чего пока нет в счёте.
+ 
+-## Vue 3 + Node.js + PostgreSQL
++[Swagger UI](https://buyer-portal-demo.onrender.com/docs/) · [OpenAPI](https://buyer-portal-demo.onrender.com/openapi.json) · [Использование AI](AI_USAGE.md) · [Проверки](https://github.com/farrukh-art/buyer-portal-demo/actions)
+ 
+-Основная версия запускается командой `docker compose up --build`. Откройте http://localhost:8080/. Compose поднимает PostgreSQL 17 с отдельным томом и приложение на Node.js 24. Дождитесь готовности базы. Остановка — `docker compose down`. Учебный пароль из compose.yaml предназначен только для локального контейнера. Порт БД наружу не публикуется.
++## Запуск
+ 
+-Для быстрого запуска с SQLite установите Node.js 24 и выполните `npm install`, `npm test`, `npm start`. Файл buyer.sqlite создаётся автоматически. Для внешнего PostgreSQL передайте DATABASE_URL через переменные окружения. Таблица snapshots создаётся при запуске. Для интеграционных тестов с отдельной тестовой БД задайте TEST_DATABASE_URL. По умолчанию тесты работают с SQLite в памяти.
++- PostgreSQL 17 и приложение в Docker — `docker compose up --build`. Откройте http://localhost:8080/. Миграции применяются при старте. Команда `docker compose down` сохраняет том БД. Пароль из Compose только для локальной разработки.
++- SQLite с Node.js 24 — `npm ci && npm run build && npm start`. База по умолчанию находится в buyer.sqlite. Для горячего обновления интерфейса запустите дополнительно `npm run dev`, откройте адрес Vite. Запросы к API проксируются на порт 8080.
++- Для внешнего PostgreSQL задайте DATABASE_URL в окружении. Команда `npm run migrate` применит новые версии. SQL-файлы выполняются в транзакции с блокировкой. Изменение уже применённого файла прерывает запуск. Добавляйте новый номер вместо правки истории.
++
++## Проверки
++
++`npm test` проверяет SQLite. Для прогона с PostgreSQL задайте TEST_DATABASE_URL отдельной тестовой БД и повторите команду. Не используйте рабочую БД для тестов. Тесты записывают учебные сессии.
++
++Для E2E остановите локальный сервер на порту 8080, выполните `npm run build`, `npx playwright install chromium` и `npm run e2e`. Playwright запускает приложение самостоятельно. Для проверки с PostgreSQL передайте DATABASE_URL тестовой БД.
+ 
+ ## Публикация
+ 
+-**Render**. Создайте Web Service из публичного URL репозитория, выберите main, среду Docker, бесплатный экземпляр и путь проверки /health. Dockerfile устанавливает Vue и pg, запускает тесты и стартует HTTP-сервер на PORT. Без DATABASE_URL используется SQLite. На временном диске данные могут исчезнуть после перезапуска или нового деплоя. Бесплатный экземпляр может засыпать.
++**Render**. Создайте Web Service из публичного URL репозитория, выберите main, Docker и /health. Для обновления вручную выберите Manual Deploy → Deploy latest commit. Образ собирает Vite, проверяет типы и выполняет тесты. Бесплатный экземпляр может засыпать и терять временный файл SQLite при перезапуске.
+ 
+-**GitHub Pages**. Это независимая резервная Vue-версия с учебным JSON без записи на сервер. Settings → Pages → Deploy from a branch → main → /(root) → Save. После успешного деплоя проверьте ссылку в приватном окне. Для статического режима Vue 3.5.21 подключается через jsDelivr с резервом unpkg. Серверный вариант отдаёт тот же Vue из установленного npm-пакета.
++**GitHub Pages**. В Settings → Pages выберите GitHub Actions. После проверок main публикуется dist-pages из `npm run build:pages`. Резервное демо работает без сервера на исходных учебных данных.
+ 
+ ## Архитектура
+ 
+-Vue 3 Composition API управляет шаблоном, состоянием и фильтрами через ref и computed. Приложение использует браузерную ESM-сборку Vue без отдельного шага сборки. На телефоне строка превращается в карточку с подписями. Фильтр не меняет сумму счёта. model.mjs содержит общие правила расчёта. Сервер отдаёт только разрешённые ресурсы, исходные данные заказа и PDF читает с диска.
++Vue 3 и TypeScript позволяют задать контракт ответа и событий для компонентов. Vite компилирует шаблоны и собирает ресурсы. В src/components находятся реквизиты, этапы, счёт и позиции. В src/composables вынесены запросы, переходы и фильтрация. Два клиента в src/api реализуют общий интерфейс OrderClient.
++
++Сервер на Node.js разделён на HTTP-обработчики и OpenAPI в backend/http, расчёты в backend/domain и SQL-хранилище в backend/db. Исходные товары читаются из order.json, состояние и согласование хранятся отдельно для каждой сессии.
+ 
+ | Метод | Путь | Назначение |
+ | --- | --- | --- |
+diff --git a/api.mjs b/api.mjs
+deleted file mode 100644
+index c263e54..0000000
+--- a/api.mjs
++++ /dev/null
+@@ -1,55 +0,0 @@
+-import {readFileSync} from 'node:fs'
+-import {randomUUID} from 'node:crypto'
+-import {view} from './model.mjs'
+-
+-const load = name => readFileSync(new URL(name,import.meta.url))
+-const order=JSON.parse(load('order.json'))
+-const invoice=load(order.invoice.filename)
+-const base='/api/orders/'+order.number
+-const json=(body,status=200,headers={})=>Response.json(body,{status,headers})
+-const fail=status=>json({error:status},status)
+-export function api(store) {
+-  return async request=>{
+-    const path=new URL(request.url).pathname
+-    if(path==='/health') {
+-      await store.read('health')
+-      return json({ok:true})
+-    }
+-    if(![base,base+'/invoice',base+'/advance',base+'/scenario'].includes(path))return fail(404)
+-    let id=request.headers.get('cookie')?.match(/(?:^|; *)buyer=([a-f0-9-]{36})(?:;|$)/)?.[1]
+-    let state=id && await store.read(id)
+-    const snapshot=()=>({...state,number:order.number,payer:order.payer,invoice:order.invoice.number,...view(order,state.stage)})
+-    if(request.method==='GET' && path===base) {
+-      const headers={}
+-      if(!state){
+-        id=randomUUID()
+-        state={stage:1,revision:0,approval:null}
+-        await store.save(id,null,state)
+-        headers['Set-Cookie']='buyer='+id+'; Path=/api; Max-Age=86400; HttpOnly; SameSite=Strict'+(request.url.startsWith('https:')?'; Secure':'')
+-      }
+-      return json(snapshot(),200,headers)
+-    }
+-    if(!state)return fail(401)
+-    if(request.method==='GET' && path===base+'/invoice'){
+-      if(!state.stage)return fail(409)
+-      return new Response(invoice,{headers:{'content-type':'application/pdf','content-disposition':'attachment; filename="invoice-demo.pdf"'}})
+-    }
+-    if(request.method!=='POST'||![base+'/advance',base+'/scenario'].includes(path))return fail(405)
+-    if(request.headers.get('content-type')!=='application/json')return fail(415)
+-    const body=await request.json().catch(()=>null)
+-    if(!body || !Number.isInteger(body.revision))return fail(400)
+-    if(body.revision!==state.revision)return fail(409)
+-    const demo=path.endsWith('/scenario')
+-    if(!demo && ![1,2].includes(state.stage))return fail(409)
+-    const stage=demo?body.stage:state.stage+1
+-    if(![0,1,2,3].includes(stage))return fail(422)
+-    const previous=state.revision
+-    const approval=!demo && stage===3 ? {
+-      ids:order.items.filter(i=>i.status==='matched').map(i=>i.id),
+-      total:view(order,stage).total,at:new Date().toISOString()
+-    }:null
+-    state={revision:previous+1,stage,approval}
+-    if(!await store.save(id,previous,state))return fail(409)
+-    return json(snapshot())
+-  }
+-}
+diff --git a/app.mjs b/app.mjs
+deleted file mode 100644
+index 9ae411d..0000000
+--- a/app.mjs
++++ /dev/null
+@@ -1,78 +0,0 @@
+-import { steps, guidance, view, money } from './model.mjs'
+-
+-const server = document.documentElement.dataset.mode === 'api'
+-const endpoint = './api/orders/853933'
+-const invoiceUrl = server ? endpoint+'/invoice' : './invoice-demo.pdf'
+-const reload = () => location.reload()
+-
+-async function request(url, body) {
+-  const response = await fetch(url, body ? {
+-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+-  } : {})
+-  if (!response.ok) throw new Error(String(response.status))
+-  return response.json()
+-}
+-
+-async function loadVue() {
+-  if (server) return import('./vue.js')
+-  const file='vue@3.5.21/dist/vue.esm-browser.prod.js'
+-  return import('https://cdn.jsdelivr.net/npm/'+file).catch(()=>import('https://unpkg.com/'+file))
+-}
+-
+-async function start() {
+-  const [{createApp,ref,computed},data] = await Promise.all([
+-    loadVue(), request(server ? endpoint : './order.json')
+-  ])
+-  const preview = stage => ({...view(data,stage),stage,payer:data.payer,invoice:data.invoice.number})
+-  createApp({
+-    setup(){
+-      const state = ref(server ? data : preview(1))
+-      const stage = computed(()=>state.value.stage)
+-      const filter = ref('all')
+-      const busy = ref(false)
+-      const error = ref('')
+-      const details = ref(null)
+-      const payer = data.payer
+-      const fields = {'Организация':payer.name,'ИНН':payer.inn,'КПП':payer.kpp,'Адрес':payer.address,'Электронная почта':payer.email}
+-      const title = computed(()=>[
+-        'Заявка на проверке',
+-        'Подобрано '+state.value.count+' из '+state.value.items.length+' позиций',
+-        'Согласуйте часть заявки','Часть заявки подтверждена'
+-      ][stage.value])
+-      const filters = computed(()=>[
+-        {key:'all', name:'Все', count:state.value.items.length},
+-        {key:'matched', name:'Подобраны', count:state.value.count},
+-        {key:'pending', name:'В подборе', count:state.value.pending}
+-      ])
+-      const rows = computed(()=>state.value.items.filter(i=>filter.value==='all'||i.status===filter.value))
+-      async function update(action, next){
+-        if(busy.value)return
+-        busy.value=true
+-        error.value=''
+-        try {
+-          state.value = server
+-            ? await request(endpoint+'/'+action,{revision:state.value.revision,stage:next})
+-            : preview(next ?? stage.value+1)
+-          filter.value='all'
+-        } catch(e) {
+-          error.value=e.message==='409'?'Заявка изменилась. Обновите данные.':'Изменения не сохранены. Обновите страницу.'
+-        } finally {
+-          busy.value=false
+-        }
+-      }
+-      return {server,details,payer,fields,stage,steps,guidance,title,state,money,invoiceUrl,
+-        filters,filter,rows,busy,error,update,reload}
+-    }
+-  }).mount('#app')
+-  document.querySelector('#app').hidden=false
+-  document.querySelector('#loading').remove()
+-}
+-
+-start().catch(()=>{
+-  const message=document.querySelector('#loading')
+-  message.textContent='Не удалось загрузить заявку. '
+-  const button=document.createElement('button')
+-  button.textContent='Повторить'
+-  button.onclick=reload
+-  message.append(button)
+-})
+diff --git a/backend/db/migrate.mjs b/backend/db/migrate.mjs
+new file mode 100644
+index 0000000..5889d2a
+--- /dev/null
++++ b/backend/db/migrate.mjs
+@@ -0,0 +1,40 @@
++import {createHash} from 'node:crypto'
++import {readFileSync,readdirSync} from 'node:fs'
++import {pathToFileURL} from 'node:url'
++
++export async function migrate(pool) {
++  const dir=new URL('./migrations/', import.meta.url)
++  const files=readdirSync(dir).filter(name=>/^\d{3}_\w+\.sql$/.test(name)).sort()
++  const client=await pool.connect()
++  const applied=[]
++  try {
++    await client.query('BEGIN')
++    await client.query('SELECT pg_advisory_xact_lock(853933)')
++    await client.query('CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ DEFAULT now())')
++    for(const name of files){
++      const sql=readFileSync(new URL(name,dir),'utf8')
++      const checksum=createHash('sha256').update(sql).digest('hex')
++      const {rows}=await client.query('SELECT checksum FROM schema_migrations WHERE name=$1',[name])
++      if(rows.length){
++        if(rows[0].checksum!==checksum)throw Error('Modified migration: '+name)
++        continue
++      }
++      await client.query(sql)
++      await client.query('INSERT INTO schema_migrations(name,checksum) VALUES ($1,$2)',[name,checksum])
++      applied.push(name)
++    }
++    await client.query('COMMIT')
++    return applied
++  } catch(error){
++    await client.query('ROLLBACK')
++    throw error
++  } finally {client.release()}
++}
++
++if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
++  if(!process.env.DATABASE_URL)throw Error('DATABASE_URL is required')
++  const {Pool}=await import('pg')
++  const pool=new Pool({connectionString:process.env.DATABASE_URL})
++  try {console.log('Applied migrations:',await migrate(pool))}
++  finally {await pool.end()}
++}
+diff --git a/backend/db/migrations/001_snapshots.sql b/backend/db/migrations/001_snapshots.sql
+new file mode 100644
+index 0000000..1d8cbbc
+--- /dev/null
++++ b/backend/db/migrations/001_snapshots.sql
+@@ -0,0 +1,6 @@
++CREATE TABLE IF NOT EXISTS snapshots (
++  id TEXT PRIMARY KEY,
++  revision INTEGER NOT NULL,
++  data JSONB NOT NULL,
++  expires BIGINT NOT NULL
++);
+diff --git a/backend/db/migrations/002_expiration.sql b/backend/db/migrations/002_expiration.sql
+new file mode 100644
+index 0000000..527bf12
+--- /dev/null
++++ b/backend/db/migrations/002_expiration.sql
+@@ -0,0 +1 @@
++CREATE INDEX IF NOT EXISTS snapshots_expiration_idx ON snapshots(expires);
+diff --git a/backend/db/store.mjs b/backend/db/store.mjs
+new file mode 100644
+index 0000000..6e86b12
+--- /dev/null
++++ b/backend/db/store.mjs
+@@ -0,0 +1,44 @@
++import {migrate} from './migrate.mjs'
++// One isolated snapshot per anonymous demo. Compare-and-swap prevents lost updates.
++export async function openStore(url, path = ':memory:') {
++  if (url) {
++    const {Pool} = await import('pg')
++    const pool = new Pool({connectionString:url,max:4})
++    await migrate(pool)
++    return {
++      async read(id) {
++        const {rows} = await pool.query('SELECT data FROM snapshots WHERE id=$1 AND expires>$2',[id,Date.now()])
++        return rows[0]?.data
++      },
++      async save(id, previous, data) {
++        const now=Date.now()
++        await pool.query('DELETE FROM snapshots WHERE expires <= $1',[now])
++        const args=[id,data.revision,data,now+86400000]
++        const result = previous===null
++          ? await pool.query('INSERT INTO snapshots VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',args)
++          : await pool.query('UPDATE snapshots SET revision=$2,data=$3,expires=$4 WHERE id=$1 AND revision=$5',[...args,previous])
++        return result.rowCount===1
++      },
++      close:()=>pool.end()
++    }
++  }
++  const {DatabaseSync}=await import('node:sqlite')
++  const db=new DatabaseSync(path)
++  db.exec('CREATE TABLE IF NOT EXISTS snapshots (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL, expires INTEGER NOT NULL)')
++  return {
++    async read(id) {
++      const row=db.prepare('SELECT data FROM snapshots WHERE id=? AND expires>?').get(id,Date.now())
++      return row && JSON.parse(row.data)
++    },
++    async save(id, previous, data) {
++      const now=Date.now()
++      db.prepare('DELETE FROM snapshots WHERE expires<=?').run(now)
++      const args=[data.revision,JSON.stringify(data),now+86400000,id]
++      const result=previous===null
++        ? db.prepare('INSERT OR IGNORE INTO snapshots(revision,data,expires,id) VALUES(?,?,?,?)').run(...args)
++        : db.prepare('UPDATE snapshots SET revision=?,data=?,expires=? WHERE id=? AND revision=?').run(...args,previous)
++      return result.changes===1
++    },
++    close:()=>db.close()
++  }
++}
+diff --git a/backend/domain/order.mjs b/backend/domain/order.mjs
+new file mode 100644
+index 0000000..e2fa846
+--- /dev/null
++++ b/backend/domain/order.mjs
+@@ -0,0 +1,19 @@
++export const steps = ['Заявка принята','Подбор товаров','Согласование','Подтверждено']
++export const guidance = [
++  'Проверяем список. Затем запросим цены у поставщиков. От вас пока ничего не требуется.',
++  'Уточняем цену и срок отгрузки тройника DN160/110. Дождитесь подбора или согласуйте доступную часть отдельно.',
++  'Проверьте товары и сроки. Можно подтвердить 9 позиций сейчас. Тройник останется в подборе.',
++  'Вы подтвердили 9 позиций. После оплаты поставщик начнёт отгрузку. По тройнику подготовим отдельное предложение.'
++]
++export function view(order, stage) {
++  const items = order.items.map(item => stage ? item : {
++    id:item.id, clientName:item.clientName, quantity:item.quantity, unit:item.unit, status:'pending'
++  })
++  const matched = items.filter(i => i.status === 'matched')
++  return {
++    items, count:matched.length, pending:items.length - matched.length,
++    total:matched.length ? matched.reduce((sum,i)=>sum+i.quantity*i.unitPriceKopecks,0) : null,
++    payment:stage ? (order.paymentStatus === 'unpaid' ? 'Не оплачен' : 'Оплачен') : 'Не выставлен'
++  }
++}
++export const money = n => n == null ? '—' : (n/100).toLocaleString('ru-RU')+' ₽'
+diff --git a/backend/http/docs.mjs b/backend/http/docs.mjs
+new file mode 100644
+index 0000000..6f1e6fd
+--- /dev/null
++++ b/backend/http/docs.mjs
+@@ -0,0 +1,16 @@
++import swagger from 'swagger-ui-dist'
++import {readFileSync} from 'node:fs'
++import {join} from 'node:path'
++
++const root=swagger.getAbsoluteFSPath()
++const html=`<!doctype html><html lang="ru"><head><meta charset="utf-8">
++<title>Снаб · API</title><link rel="stylesheet" href="/docs/swagger-ui.css"></head>
++<body><div id="swagger-ui"></div><script src="/docs/swagger-ui-bundle.js"></script>
++<script>SwaggerUIBundle({url:'/openapi.json',dom_id:'#swagger-ui',validatorUrl:null})</script></body></html>`
++export function docs(assets){
++  for(const path of ['/docs','/docs/'])assets.set(path,{type:'text/html',data:html})
++  assets.set('/openapi.json',{type:'application/json',data:readFileSync(new URL('openapi.json',import.meta.url))})
++  for(const [file,type] of [['swagger-ui.css','text/css'],['swagger-ui-bundle.js','text/javascript']]){
++    assets.set('/docs/'+file,{type,data:readFileSync(join(root,file))})
++  }
++}
+diff --git a/backend/http/openapi.json b/backend/http/openapi.json
+new file mode 100644
+index 0000000..abf6ffd
+--- /dev/null
++++ b/backend/http/openapi.json
+@@ -0,0 +1,347 @@
++{
++  "openapi": "3.0.3",
++  "info": {
++    "title": "Снаб",
++    "version": "2.0.0",
++    "description": "Сначала выполните GET заявки. Браузер сохранит cookie. Для POST используйте текущую revision. Суммы в копейках. Этапы 0–3 соответствуют приёму, подбору, согласованию и подтверждению."
++  },
++  "paths": {
++    "/health": {
++      "get": {
++        "summary": "Состояние сервиса",
++        "responses": {
++          "200": {
++            "description": "OK",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "object",
++                  "properties": {
++                    "ok": {
++                      "type": "boolean"
++                    }
++                  },
++                  "required": [
++                    "ok"
++                  ]
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/api/orders/853933": {
++      "get": {
++        "summary": "Заявка и демосессия",
++        "responses": {
++          "200": {
++            "description": "OK",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Snapshot"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/api/orders/853933/advance": {
++      "post": {
++        "summary": "Открыть согласование или подтвердить выбранную часть",
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "type": "object",
++                "properties": {
++                  "revision": {
++                    "type": "integer"
++                  }
++                },
++                "required": [
++                  "revision"
++                ]
++              }
++            }
++          }
++        },
++        "responses": {
++          "200": {
++            "description": "OK",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Snapshot"
++                }
++              }
++            }
++          },
++          "400": {
++            "description": "Некорректная версия"
++          },
++          "401": {
++            "description": "Сессия истекла"
++          },
++          "409": {
++            "description": "Обновите заявку"
++          },
++          "415": {
++            "description": "Нужен JSON"
++          },
++          "422": {
++            "description": "Неизвестный этап"
++          }
++        }
++      }
++    },
++    "/api/orders/853933/scenario": {
++      "post": {
++        "summary": "Переключить сценарий и сбросить согласование",
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "type": "object",
++                "properties": {
++                  "revision": {
++                    "type": "integer"
++                  },
++                  "stage": {
++                    "type": "integer",
++                    "enum": [
++                      0,
++                      1,
++                      2,
++                      3
++                    ]
++                  }
++                },
++                "required": [
++                  "revision",
++                  "stage"
++                ]
++              }
++            }
++          }
++        },
++        "responses": {
++          "200": {
++            "description": "OK",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Snapshot"
++                }
++              }
++            }
++          },
++          "400": {
++            "description": "Некорректная версия"
++          },
++          "401": {
++            "description": "Сессия истекла"
++          },
++          "409": {
++            "description": "Обновите заявку"
++          },
++          "415": {
++            "description": "Нужен JSON"
++          },
++          "422": {
++            "description": "Неизвестный этап"
++          }
++        }
++      }
++    },
++    "/api/orders/853933/invoice": {
++      "get": {
++        "summary": "Скачать учебный счёт",
++        "responses": {
++          "200": {
++            "description": "Счёт",
++            "content": {
++              "application/pdf": {
++                "schema": {
++                  "type": "string",
++                  "format": "binary"
++                }
++              }
++            }
++          },
++          "401": {
++            "description": "Сессия истекла"
++          },
++          "409": {
++            "description": "Счёт ещё не выставлен"
++          }
++        }
++      }
++    }
++  },
++  "components": {
++    "schemas": {
++      "Snapshot": {
++        "type": "object",
++        "properties": {
++          "number": {
++            "type": "string"
++          },
++          "stage": {
++            "type": "integer",
++            "enum": [
++              0,
++              1,
++              2,
++              3
++            ]
++          },
++          "revision": {
++            "type": "integer"
++          },
++          "payer": {
++            "type": "object",
++            "properties": {
++              "name": {
++                "type": "string"
++              },
++              "inn": {
++                "type": "string"
++              },
++              "kpp": {
++                "type": "string"
++              },
++              "address": {
++                "type": "string"
++              },
++              "email": {
++                "type": "string"
++              }
++            },
++            "required": [
++              "name",
++              "inn",
++              "kpp",
++              "address",
++              "email"
++            ]
++          },
++          "items": {
++            "type": "array",
++            "items": {
++              "$ref": "#/components/schemas/Item"
++            }
++          },
++          "invoice": {
++            "type": "string"
++          },
++          "count": {
++            "type": "integer"
++          },
++          "pending": {
++            "type": "integer"
++          },
++          "payment": {
++            "type": "string"
++          },
++          "total": {
++            "type": "integer",
++            "nullable": true
++          },
++          "approval": {
++            "type": "object",
++            "properties": {
++              "ids": {
++                "type": "array",
++                "items": {
++                  "type": "integer"
++                }
++              },
++              "total": {
++                "type": "integer"
++              },
++              "at": {
++                "type": "string",
++                "format": "date-time"
++              }
++            },
++            "required": [
++              "ids",
++              "total",
++              "at"
++            ],
++            "nullable": true
++          }
++        },
++        "required": [
++          "number",
++          "stage",
++          "revision",
++          "payer",
++          "items",
++          "invoice",
++          "count",
++          "pending",
++          "payment",
++          "total",
++          "approval"
++        ]
++      },
++      "Item": {
++        "type": "object",
++        "properties": {
++          "id": {
++            "type": "integer"
++          },
++          "clientName": {
++            "type": "string"
++          },
++          "quantity": {
++            "type": "integer"
++          },
++          "unit": {
++            "type": "string"
++          },
++          "status": {
++            "type": "string",
++            "enum": [
++              "matched",
++              "pending"
++            ]
++          },
++          "supplierName": {
++            "type": "string",
++            "nullable": true
++          },
++          "supplierSku": {
++            "type": "string",
++            "nullable": true
++          },
++          "unitPriceKopecks": {
++            "type": "integer",
++            "nullable": true
++          },
++          "lineTotalKopecks": {
++            "type": "integer",
++            "nullable": true
++          },
++          "shippingEta": {
++            "type": "string",
++            "nullable": true
++          }
++        },
++        "required": [
++          "id",
++          "clientName",
++          "quantity",
++          "unit",
++          "status"
++        ]
++      }
++    }
++  }
++}
+diff --git a/backend/http/orders.mjs b/backend/http/orders.mjs
+new file mode 100644
+index 0000000..6566adc
+--- /dev/null
++++ b/backend/http/orders.mjs
+@@ -0,0 +1,55 @@
++import {readFileSync} from 'node:fs'
++import {randomUUID} from 'node:crypto'
++import {view} from '../domain/order.mjs'
++
++const load = name => readFileSync(new URL('../../'+name,import.meta.url))
++const order=JSON.parse(load('order.json'))
++const invoice=load(order.invoice.filename)
++const base='/api/orders/'+order.number
++const json=(body,status=200,headers={})=>Response.json(body,{status,headers})
++const fail=status=>json({error:status},status)
++export function api(store) {
++  return async request=>{
++    const path=new URL(request.url).pathname
++    if(path==='/health') {
++      await store.read('health')
++      return json({ok:true})
++    }
++    if(![base,base+'/invoice',base+'/advance',base+'/scenario'].includes(path))return fail(404)
++    let id=request.headers.get('cookie')?.match(/(?:^|; *)buyer=([a-f0-9-]{36})(?:;|$)/)?.[1]
++    let state=id && await store.read(id)
++    const snapshot=()=>({...state,number:order.number,payer:order.payer,invoice:order.invoice.number,...view(order,state.stage)})
++    if(request.method==='GET' && path===base) {
++      const headers={}
++      if(!state){
++        id=randomUUID()
++        state={stage:1,revision:0,approval:null}
++        await store.save(id,null,state)
++        headers['Set-Cookie']='buyer='+id+'; Path=/api; Max-Age=86400; HttpOnly; SameSite=Strict'+(request.url.startsWith('https:')?'; Secure':'')
++      }
++      return json(snapshot(),200,headers)
++    }
++    if(!state)return fail(401)
++    if(request.method==='GET' && path===base+'/invoice'){
++      if(!state.stage)return fail(409)
++      return new Response(invoice,{headers:{'content-type':'application/pdf','content-disposition':'attachment; filename="invoice-demo.pdf"'}})
++    }
++    if(request.method!=='POST'||![base+'/advance',base+'/scenario'].includes(path))return fail(405)
++    if((request.headers.get('content-type')??'').split(';')[0]!=='application/json')return fail(415)
++    const body=await request.json().catch(()=>null)
++    if(!body || !Number.isInteger(body.revision))return fail(400)
++    if(body.revision!==state.revision)return fail(409)
++    const demo=path.endsWith('/scenario')
++    if(!demo && ![1,2].includes(state.stage))return fail(409)
++    const stage=demo?body.stage:state.stage+1
++    if(![0,1,2,3].includes(stage))return fail(422)
++    const previous=state.revision
++    const approval=!demo && stage===3 ? {
++      ids:order.items.filter(i=>i.status==='matched').map(i=>i.id),
++      total:view(order,stage).total,at:new Date().toISOString()
++    }:null
++    state={revision:previous+1,stage,approval}
++    if(!await store.save(id,previous,state))return fail(409)
++    return json(snapshot())
++  }
++}
+diff --git a/backend/server.mjs b/backend/server.mjs
+new file mode 100644
+index 0000000..7a2a75b
+--- /dev/null
++++ b/backend/server.mjs
+@@ -0,0 +1,44 @@
++import {docs} from './http/docs.mjs'
++import {readdirSync} from 'node:fs'
++import {createServer} from 'node:http'
++import {readFileSync} from 'node:fs'
++import {openStore} from './db/store.mjs'
++import {api} from './http/orders.mjs'
++
++const store=await openStore(process.env.DATABASE_URL,process.env.DB_FILE||'buyer.sqlite')
++const handle=api(store)
++const assets=new Map()
++docs(assets)
++const dist=new URL('../dist/',import.meta.url)
++assets.set('/',{type:'text/html',data:readFileSync(new URL('index.html',dist))})
++for(const file of readdirSync(new URL('assets/',dist))){
++  const type=file.endsWith('.css')?'text/css':'text/javascript'
++  assets.set('/assets/'+file,{type,data:readFileSync(new URL('assets/'+file,dist))})
++}
++const server=createServer(async(req,res)=>{
++  res.setHeader('X-Content-Type-Options','nosniff')
++  res.setHeader('Cache-Control','no-store')
++  try {
++    const origin=req.headers['x-forwarded-proto']==='https'?'https://portal.local':'http://portal.local'
++    const path=new URL(req.url,origin).pathname
++    if(req.method==='GET' && assets.has(path)){
++      const {data,type}=assets.get(path)
++      res.writeHead(200,{'Content-Type':type+'; charset=utf-8'}).end(data)
++      return
++    }
++    if(!['GET','POST'].includes(req.method))return res.writeHead(405).end()
++    let body=''
++    if(req.method==='POST'){
++      for await(const chunk of req){
++        body+=chunk
++        if(body.length>2048)return res.writeHead(413).end()
++      }
++    }
++    const response=await handle(new Request(origin+path,{method:req.method,headers:req.headers,body:body||undefined}))
++    res.writeHead(response.status,Object.fromEntries(response.headers)).end(Buffer.from(await response.arrayBuffer()))
++  } catch {
++    res.writeHead(500).end()
++  }
++})
++server.listen(Number(process.env.PORT||8080),'0.0.0.0')
++process.on('SIGTERM',()=>server.close(()=>store.close()))
+diff --git a/e2e/order.spec.ts b/e2e/order.spec.ts
+new file mode 100644
+index 0000000..5cee8f9
+--- /dev/null
++++ b/e2e/order.spec.ts
+@@ -0,0 +1,38 @@
++import {test,expect} from '@playwright/test'
++import {readFileSync} from 'node:fs'
++
++test('order, invoice and pending position',async({page})=>{
++  await page.goto('/')
++  await expect(page.getByRole('article')).toHaveCount(10)
++  await expect(page.locator('.bill strong')).toHaveText(/131\s786\s₽/)
++  await expect(page.getByText('Подобрано 9 из 10 позиций')).toBeVisible()
++  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
++  await page.locator('#company').click()
++  await expect(page.getByRole('dialog')).toContainText('buyer@example.com')
++  await page.getByRole('button',{name:'Закрыть'}).click()
++  const download=page.waitForEvent('download')
++  await page.getByRole('link',{name:/Скачать счёт/}).click()
++  expect(readFileSync(await (await download).path())).toEqual(readFileSync('invoice-demo.pdf'))
++  await page.getByRole('button',{name:/В подборе/}).click()
++  await expect(page.getByRole('article')).toHaveCount(1)
++  await expect(page.getByRole('article')).toContainText('В сумму не входит')
++  await expect(page.getByRole('article')).not.toContainText('₽')
++})
++
++test('approval persists independently of payment and demo can reset',async({page})=>{
++  await page.goto('/')
++  await page.getByRole('button',{name:/Проверить предложение/}).click()
++  await page.getByRole('button',{name:/Подтвердить 9/}).click()
++  await expect(page.getByText(/Согласование сохранено/)).toBeVisible()
++  await page.reload()
++  await expect(page.getByText(/Согласование сохранено/)).toBeVisible()
++  await expect(page.getByText('Не оплачен')).toBeVisible()
++  await page.getByRole('combobox').selectOption('0')
++  await expect(page.getByText('Не выставлен')).toBeVisible()
++  await expect(page.getByRole('link',{name:/Скачать счёт/})).toHaveCount(0)
++})
++
++test('Swagger UI renders API contract',async({page})=>{
++  await page.goto('/docs/')
++  await expect(page.locator('.opblock')).toHaveCount(5)
++})
+diff --git a/index.html b/index.html
+index 0fc0cfa..3c3d592 100644
+--- a/index.html
++++ b/index.html
+@@ -1,80 +1,9 @@
+ <!doctype html>
+-<html lang="ru" data-mode="static">
++<html lang="ru">
++<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Заявка №853933 · Снаб</title>
+-<link rel="stylesheet" href="style.css">
+-<body>
+-<div id="loading" class="wrap">Загружаем заявку…</div>
+-<div id="app" hidden>
+-<header><div class="wrap flex">
+-<strong><svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true"><path fill="#2458ec" d="M1 9 17 0 33 9 17 18ZM1 13 17 22 33 13V26L17 35 1 26Z"/></svg>Снаб</strong>
+-<span class="caption">Кабинет покупателя</span>
+-<button id="company" @click="details.showModal()"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V3h11v18m0-13h4v13M9 7h3m-3 4h3m-3 4h3"/></svg><span>{{ payer.name }}</span>⌄</button>
+-</div></header>
+-<main class="wrap">
+-<div class="flex title"><h1>Заявка №853933</h1>
+-<label>Демо <select id="scenario" aria-label="Сценарий демонстрации" :value="stage" :disabled="busy" @change="update('scenario',Number($event.target.value))">
+-<option v-for="(label,index) in steps" :key="index" :value="index">{{ label }}</option>
+-</select></label></div>
+-<p v-if="error" role="alert">{{ error }} <button @click="reload">Обновить</button></p>
+-<div id="overview" aria-live="polite">
+-  <section class="status">
+-    <ol>
+-      <li v-for="(name,index) in steps" :key="index" :class="{done:index<stage,now:index===stage}" :aria-current="index===stage?'step':null">
+-        <i>{{ index&lt;stage?'✓':index+1 }}</i>{{ name }}
+-      </li>
+-    </ol>
+-    <div class="detail">
+-      <h2>{{ title }}</h2>
+-      <p>{{ guidance[stage] }}</p>
+-      <button v-if="stage===1 || stage===2" :disabled="busy" @click="update('advance')">
+-        {{ stage===1?'Проверить предложение':'Подтвердить 9 позиций' }} →
+-      </button>
+-      <p v-if="state.approval">Согласование сохранено · {{ new Date(state.approval.at).toLocaleString('ru-RU') }}</p>
+-    </div>
+-  </section>
+-  <section class="bill">
+-    <div class="flex">Счёт {{ stage?'№ '+state.invoice:'' }}<small>{{ state.payment }}</small></div>
+-    <strong>{{ state.total==null?'Ожидаем цены':money(state.total) }}</strong>
+-    <p>{{ stage?'За 9 позиций. После подбора 10-й общая сумма может измениться.':'Счёт появится после подбора товаров.' }}</p>
+-    <a v-if="stage" download="invoice-demo.pdf" :href="invoiceUrl">
+-      <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+-      Скачать счёт <span>PDF</span>
+-    </a>
+-  </section>
+-</div>
+-<section id="goods">
+-  <div class="flex tools"><h2>Позиции заявки</h2>
+-    <div id="filters">
+-      <button v-for="tab in filters" :key="tab.key" :aria-pressed="filter===tab.key" :disabled="!tab.count" @click="filter=tab.key">
+-        {{ tab.name }} <b>{{ tab.count }}</b>
+-      </button>
+-    </div>
+-  </div>
+-  <div class="row head"><span>№</span><span>Ваша заявка</span><span>Предложение поставщика</span><span>Кол-во</span><span>Цена за ед.</span><span>Сумма</span><span>Отгрузка после оплаты</span></div>
+-  <article v-for="i in rows" :key="i.id" class="row">
+-    <span class="number">{{ String(i.id).padStart(2,'0') }}</span>
+-    <div data-label="Ваша заявка">{{ i.clientName }}</div>
+-    <div data-label="Предложение поставщика">
+-      <template v-if="i.status==='matched'">{{ i.supplierName }}<em>{{ i.supplierSku }}</em></template>
+-      <template v-else><small>В подборе</small><em>В сумму не входит</em></template>
+-    </div>
+-    <span data-label="Кол-во">{{ i.quantity }} {{ i.unit }}</span>
+-    <span data-label="Цена за ед.">{{ money(i.unitPriceKopecks) }}</span>
+-    <b data-label="Сумма">{{ money(i.lineTotalKopecks) }}</b>
+-    <span data-label="Отгрузка после оплаты">{{ i.shippingEta?.replace(' после оплаты','').replace('-','–') || 'Уточняется' }}</span>
+-  </article>
+-</section>
+-<footer>Учебный кабинет · Все данные вымышлены. Счёт не предназначен для оплаты.<br>
+-{{ server ? 'Серверный режим · Смена сценария сбрасывает согласование' : 'Деморежим · Изменения действуют до перезагрузки' }}</footer>
+-</main>
+-<dialog ref="details" aria-labelledby="heading">
+-<form method="dialog"><button aria-label="Закрыть">×</button></form>
+-<h2 id="heading">Покупатель и плательщик</h2>
+-<dl><template v-for="(value,key) in fields" :key="key"><dt>{{ key }}</dt><dd>{{ value }}</dd></template></dl>
+-</dialog>
+-</div>
+-<script type="module" src="./app.mjs?v=3"></script>
+-</body>
++</head>
++<body><div id="app"></div><script type="module" src="/src/main.ts"></script></body>
+ </html>
+diff --git a/model.mjs b/model.mjs
+deleted file mode 100644
+index e2fa846..0000000
+--- a/model.mjs
++++ /dev/null
+@@ -1,19 +0,0 @@
+-export const steps = ['Заявка принята','Подбор товаров','Согласование','Подтверждено']
+-export const guidance = [
+-  'Проверяем список. Затем запросим цены у поставщиков. От вас пока ничего не требуется.',
+-  'Уточняем цену и срок отгрузки тройника DN160/110. Дождитесь подбора или согласуйте доступную часть отдельно.',
+-  'Проверьте товары и сроки. Можно подтвердить 9 позиций сейчас. Тройник останется в подборе.',
+-  'Вы подтвердили 9 позиций. После оплаты поставщик начнёт отгрузку. По тройнику подготовим отдельное предложение.'
+-]
+-export function view(order, stage) {
+-  const items = order.items.map(item => stage ? item : {
+-    id:item.id, clientName:item.clientName, quantity:item.quantity, unit:item.unit, status:'pending'
+-  })
+-  const matched = items.filter(i => i.status === 'matched')
+-  return {
+-    items, count:matched.length, pending:items.length - matched.length,
+-    total:matched.length ? matched.reduce((sum,i)=>sum+i.quantity*i.unitPriceKopecks,0) : null,
+-    payment:stage ? (order.paymentStatus === 'unpaid' ? 'Не оплачен' : 'Оплачен') : 'Не выставлен'
+-  }
+-}
+-export const money = n => n == null ? '—' : (n/100).toLocaleString('ru-RU')+' ₽'
+diff --git a/package.json b/package.json
+index 4ac497c..c7c41ca 100644
+--- a/package.json
++++ b/package.json
+@@ -1,8 +1,24 @@
+ {
+-  "name":"buyer-portal-demo",
+-  "private":true,
+-  "type":"module",
+-  "engines":{"node":"24.x"},
+-  "scripts":{"start":"node server.mjs","test":"node --test test.mjs"},
+-  "dependencies":{"pg":"8.16.3","vue":"3.5.21"}
++  "name": "buyer-portal-demo",
++  "version": "2.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {"node":"24.x"},
++  "scripts": {
++    "dev": "vite",
++    "typecheck": "vue-tsc --noEmit",
++    "build": "npm run typecheck && vite build",
++    "build:pages": "vite build --mode pages --outDir dist-pages",
++    "start": "node backend/server.mjs",
++    "migrate": "node backend/db/migrate.mjs",
++    "test": "node --test test.mjs",
++    "e2e": "playwright test"
++  },
++  "dependencies": {
++    "pg":"8.16.3","vue":"3.5.21","swagger-ui-dist":"5.27.1"
++  },
++  "devDependencies": {
++    "@playwright/test":"1.56.1","@vitejs/plugin-vue":"6.0.1","vite":"7.3.7",
++    "typescript":"5.9.3","vue-tsc":"3.1.1","@types/node":"24.7.2"
++  }
+ }
+diff --git a/playwright.config.ts b/playwright.config.ts
+new file mode 100644
+index 0000000..6eca3ef
+--- /dev/null
++++ b/playwright.config.ts
+@@ -0,0 +1,11 @@
++import {defineConfig,devices} from '@playwright/test'
++
++export default defineConfig({
++  testDir:'./e2e',
++  use:{baseURL:'http://127.0.0.1:8080',acceptDownloads:true},
++  projects:[
++    {name:'desktop',use:{...devices['Desktop Chrome']}},
++    {name:'mobile',use:{...devices['Pixel 5']}}
++  ],
++  webServer:{command:'npm start',url:'http://127.0.0.1:8080/health',reuseExistingServer:false}
++})
+diff --git a/server.mjs b/server.mjs
+deleted file mode 100644
+index 8c1ef14..0000000
+--- a/server.mjs
++++ /dev/null
+@@ -1,44 +0,0 @@
+-import {createServer} from 'node:http'
+-import {readFileSync} from 'node:fs'
+-import {openStore} from './storage.mjs'
+-import {api} from './api.mjs'
+-
+-const store=await openStore(process.env.DATABASE_URL,process.env.DB_FILE||'buyer.sqlite')
+-const handle=api(store)
+-const assets=new Map()
+-for(const [path,file,type] of [
+-  ['/','index.html','text/html'],['/style.css','style.css','text/css'],
+-  ['/app.mjs','app.mjs','text/javascript'],['/model.mjs','model.mjs','text/javascript'],
+-  ['/vue.js','node_modules/vue/dist/vue.esm-browser.prod.js','text/javascript']
+-]){
+-  let data=readFileSync(new URL(file,import.meta.url))
+-  if(path==='/')data=Buffer.from(data.toString().replace('data-mode="static"','data-mode="api"'))
+-  assets.set(path,{data,type})
+-}
+-const server=createServer(async(req,res)=>{
+-  res.setHeader('X-Content-Type-Options','nosniff')
+-  res.setHeader('Cache-Control','no-store')
+-  try {
+-    const origin=req.headers['x-forwarded-proto']==='https'?'https://portal.local':'http://portal.local'
+-    const path=new URL(req.url,origin).pathname
+-    if(req.method==='GET' && assets.has(path)){
+-      const {data,type}=assets.get(path)
+-      res.writeHead(200,{'Content-Type':type+'; charset=utf-8'}).end(data)
+-      return
+-    }
+-    if(!['GET','POST'].includes(req.method))return res.writeHead(405).end()
+-    let body=''
+-    if(req.method==='POST'){
+-      for await(const chunk of req){
+-        body+=chunk
+-        if(body.length>2048)return res.writeHead(413).end()
+-      }
+-    }
+-    const response=await handle(new Request(origin+path,{method:req.method,headers:req.headers,body:body||undefined}))
+-    res.writeHead(response.status,Object.fromEntries(response.headers)).end(Buffer.from(await response.arrayBuffer()))
+-  } catch {
+-    res.writeHead(500).end()
+-  }
+-})
+-server.listen(Number(process.env.PORT||8080),'0.0.0.0')
+-process.on('SIGTERM',()=>server.close(()=>store.close()))
+diff --git a/src/App.vue b/src/App.vue
+new file mode 100644
+index 0000000..2252b4c
+--- /dev/null
++++ b/src/App.vue
+@@ -0,0 +1,31 @@
++<script setup lang="ts">
++import BuyerHeader from './components/BuyerHeader.vue'
++import InvoiceCard from './components/InvoiceCard.vue'
++import OrderProgress from './components/OrderProgress.vue'
++import PositionList from './components/PositionList.vue'
++import {server,useOrder} from './composables/useOrder'
++import {steps} from '../backend/domain/order.mjs'
++
++const {state,busy,stage,change,advance,error,refresh,invoiceUrl}=useOrder()
++</script>
++
++<template>
++<div v-if="error" class="wrap" role="alert">{{ error }} <button @click="refresh">Обновить</button></div>
++<template v-if="state">
++<BuyerHeader :payer="state.payer" />
++<main class="wrap">
++<div class="flex title"><h1>Заявка №{{ state.number }}</h1>
++<label>Демо <select id="scenario" aria-label="Сценарий демонстрации" :value="stage" :disabled="busy" @change="change">
++<option v-for="(label,index) in steps" :key="index" :value="index">{{ label }}</option>
++</select></label></div>
++<div id="overview" aria-live="polite">
++  <OrderProgress :state="state" :busy="busy" @advance="advance" />
++  <InvoiceCard :state="state" :invoice-url="invoiceUrl" />
++</div>
++<PositionList :state="state" />
++<footer>Учебный кабинет · Все данные вымышлены. Счёт не предназначен для оплаты.<br>
++{{ server ? 'Серверный режим · Смена сценария сбрасывает согласование' : 'Деморежим · Изменения действуют до перезагрузки' }}<br><a v-if="server" class="docs" href="/docs/">Документация API</a></footer>
++</main>
++</template>
++<p v-else-if="busy" class="wrap">Загружаем заявку…</p>
++</template>
+diff --git a/src/api/orders.ts b/src/api/orders.ts
+new file mode 100644
+index 0000000..b6a6502
+--- /dev/null
++++ b/src/api/orders.ts
+@@ -0,0 +1,49 @@
++export type Stage = 0 | 1 | 2 | 3
++export type Payer = {name:string; inn:string; kpp:string; address:string; email:string}
++export interface Item {
++  id:number
++  clientName:string
++  quantity:number
++  unit:string
++  status:'pending'|'matched'
++  supplierName?:string|null
++  supplierSku?:string|null
++  unitPriceKopecks?:number|null
++  lineTotalKopecks?:number|null
++  shippingEta?:string|null
++}
++export interface Snapshot {
++  number:string
++  stage:Stage
++  revision:number
++  payer:Payer
++  items:Item[]
++  invoice:string
++  payment:string
++  count:number
++  pending:number
++  total:number|null
++  approval:{ids:number[];total:number;at:string}|null
++}
++export type Command = {action:'advance'} | {action:'scenario';stage:Stage}
++export interface OrderClient {
++  load():Promise<Snapshot>
++  update(current:Snapshot, command:Command):Promise<Snapshot>
++  invoiceUrl:string
++}
++
++const base='/api/orders/853933'
++async function request(path:string, body?:{revision:number;stage?:Stage}):Promise<Snapshot>{
++  const response=await fetch(base+path,body ? {
++    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
++  } : {})
++  if(!response.ok) throw new Error(String(response.status))
++  return response.json()
++}
++
++export const api:OrderClient={
++  load:()=>request(''),
++  update:({revision},command)=>request('/'+command.action,command.action==='advance'
++    ? {revision} : {revision,stage:command.stage}),
++  invoiceUrl:base+'/invoice'
++}
+diff --git a/src/api/preview.ts b/src/api/preview.ts
+new file mode 100644
+index 0000000..b2301c8
+--- /dev/null
++++ b/src/api/preview.ts
+@@ -0,0 +1,15 @@
++import type {OrderClient,Snapshot,Stage} from './orders'
++import order from '../../order.json'
++import invoiceUrl from '../../invoice-demo.pdf?url'
++import {view} from '../../backend/domain/order.mjs'
++
++function preview(stage:Stage):Snapshot{
++  return {...view(order,stage),stage,number:order.number,payer:order.payer,
++    invoice:order.invoice.number,revision:0,approval:null}
++}
++
++export const local:OrderClient={
++  load:async()=>preview(1),
++  update:async({stage},command)=>preview(command.action==='scenario'?command.stage:stage===1?2:3),
++  invoiceUrl
++}
+diff --git a/src/components/BuyerHeader.vue b/src/components/BuyerHeader.vue
+new file mode 100644
+index 0000000..d09836a
+--- /dev/null
++++ b/src/components/BuyerHeader.vue
+@@ -0,0 +1,23 @@
++<script setup lang="ts">
++import {ref,computed} from 'vue'
++import type {Payer} from '../api/orders'
++const props=defineProps<{payer:Payer}>()
++const details=ref<HTMLDialogElement>()
++const fields=computed(()=>({
++  'Организация':props.payer.name,'ИНН':props.payer.inn,'КПП':props.payer.kpp,
++  'Адрес':props.payer.address,'Электронная почта':props.payer.email
++}))
++</script>
++
++<template>
++<header><div class="wrap flex">
++<strong><svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true"><path fill="#2458ec" d="M1 9 17 0 33 9 17 18ZM1 13 17 22 33 13V26L17 35 1 26Z"/></svg>Снаб</strong>
++<span class="caption">Кабинет покупателя</span>
++<button id="company" @click="details?.showModal()"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V3h11v18m0-13h4v13M9 7h3m-3 4h3m-3 4h3"/></svg><span>{{ payer.name }}</span>⌄</button>
++</div></header>
++<dialog ref="details" aria-labelledby="heading">
++<form method="dialog"><button aria-label="Закрыть">×</button></form>
++<h2 id="heading">Покупатель и плательщик</h2>
++<dl><template v-for="(value,key) in fields" :key="key"><dt>{{ key }}</dt><dd>{{ value }}</dd></template></dl>
++</dialog>
++</template>
+diff --git a/src/components/InvoiceCard.vue b/src/components/InvoiceCard.vue
+new file mode 100644
+index 0000000..caec0ca
+--- /dev/null
++++ b/src/components/InvoiceCard.vue
+@@ -0,0 +1,17 @@
++<script setup lang="ts">
++import type {Snapshot} from '../api/orders'
++import {money} from '../../backend/domain/order.mjs'
++defineProps<{state:Snapshot;invoiceUrl:string}>()
++</script>
++
++<template>
++<section class="bill">
++    <div class="flex">Счёт {{ state.stage?'№ '+state.invoice:'' }}<small>{{ state.payment }}</small></div>
++    <strong>{{ state.total==null?'Ожидаем цены':money(state.total) }}</strong>
++    <p>{{ state.stage?'За '+state.count+' позиций. После завершения подбора сумма может измениться.':'Счёт появится после подбора товаров.' }}</p>
++    <a v-if="state.stage" download="invoice-demo.pdf" :href="invoiceUrl">
++      <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
++      Скачать счёт <span>PDF</span>
++    </a>
++  </section>
++</template>
+diff --git a/src/components/OrderProgress.vue b/src/components/OrderProgress.vue
+new file mode 100644
+index 0000000..a912f70
+--- /dev/null
++++ b/src/components/OrderProgress.vue
+@@ -0,0 +1,31 @@
++<script setup lang="ts">
++import {computed} from 'vue'
++import type {Snapshot} from '../api/orders'
++import {steps,guidance} from '../../backend/domain/order.mjs'
++const props=defineProps<{state:Snapshot;busy:boolean}>()
++const emit=defineEmits<{advance:[]}>()
++const stage=computed(()=>props.state.stage)
++const title=computed(()=>[
++  'Заявка на проверке',
++  'Подобрано '+props.state.count+' из '+props.state.items.length+' позиций',
++  'Согласуйте часть заявки','Часть заявки подтверждена'
++][stage.value])
++</script>
++
++<template>
++<section class="status">
++    <ol>
++      <li v-for="(name,index) in steps" :key="index" :class="{done:index<stage,now:index===stage}" :aria-current="index===stage?'step':null">
++        <i>{{ index < stage?'✓':index+1 }}</i>{{ name }}
++      </li>
++    </ol>
++    <div class="detail">
++      <h2>{{ title }}</h2>
++      <p>{{ guidance[stage] }}</p>
++      <button v-if="stage===1 || stage===2" :disabled="busy" @click="emit('advance')">
++        {{ stage===1?'Проверить предложение':'Подтвердить '+state.count+' позиций' }} →
++      </button>
++      <p v-if="state.approval">Согласование сохранено · {{ new Date(state.approval.at).toLocaleString('ru-RU') }}</p>
++    </div>
++  </section>
++</template>
+diff --git a/src/components/PositionList.vue b/src/components/PositionList.vue
+new file mode 100644
+index 0000000..b61f589
+--- /dev/null
++++ b/src/components/PositionList.vue
+@@ -0,0 +1,32 @@
++<script setup lang="ts">
++import type {Snapshot} from '../api/orders'
++import {usePositions} from '../composables/usePositions'
++import {money} from '../../backend/domain/order.mjs'
++const props=defineProps<{state:Snapshot}>()
++const {filter,filters,rows}=usePositions(()=>props.state)
++</script>
++
++<template>
++<section id="goods">
++  <div class="flex tools"><h2>Позиции заявки</h2>
++    <div id="filters">
++      <button v-for="tab in filters" :key="tab.key" :aria-pressed="filter===tab.key" :disabled="!tab.count" @click="filter=tab.key">
++        {{ tab.name }} <b>{{ tab.count }}</b>
++      </button>
++    </div>
++  </div>
++  <div class="row head"><span>№</span><span>Ваша заявка</span><span>Предложение поставщика</span><span>Кол-во</span><span>Цена за ед.</span><span>Сумма</span><span>Отгрузка после оплаты</span></div>
++  <article v-for="i in rows" :key="i.id" class="row">
++    <span class="number">{{ String(i.id).padStart(2,'0') }}</span>
++    <div data-label="Ваша заявка">{{ i.clientName }}</div>
++    <div data-label="Предложение поставщика">
++      <template v-if="i.status==='matched'">{{ i.supplierName }}<em>{{ i.supplierSku }}</em></template>
++      <template v-else><small>В подборе</small><em>В сумму не входит</em></template>
++    </div>
++    <span data-label="Кол-во">{{ i.quantity }} {{ i.unit }}</span>
++    <span data-label="Цена за ед.">{{ money(i.unitPriceKopecks) }}</span>
++    <b data-label="Сумма">{{ money(i.lineTotalKopecks) }}</b>
++    <span data-label="Отгрузка после оплаты">{{ i.shippingEta?.replace(' после оплаты','').replace('-','–') || 'Уточняется' }}</span>
++  </article>
++</section>
++</template>
+diff --git a/src/composables/useOrder.ts b/src/composables/useOrder.ts
+new file mode 100644
+index 0000000..e09b5a0
+--- /dev/null
++++ b/src/composables/useOrder.ts
+@@ -0,0 +1,36 @@
++import {computed, onMounted, ref} from 'vue'
++import {api, type Snapshot, type Command, type Stage} from '../api/orders'
++
++export const server=import.meta.env.MODE!=='pages'
++
++export function useOrder(){
++  const state=ref<Snapshot>()
++  const busy=ref(false)
++  const error=ref('')
++  const invoiceUrl=ref('')
++  const stage=computed(()=>state.value?.stage ?? 1)
++  async function run(command?:Command){
++    if(busy.value)return
++    busy.value=true
++    error.value=''
++    try{
++      const client=server ? api : (await import('../api/preview')).local
++      invoiceUrl.value=client.invoiceUrl
++      state.value=command && state.value ? await client.update(state.value,command) : await client.load()
++    }catch(e){
++      error.value=e instanceof Error && e.message==='409'
++        ? 'Заявка изменилась в другой вкладке. Обновите данные.'
++        : 'Не удалось выполнить запрос. Обновите данные.'
++    }finally{
++      busy.value=false
++    }
++  }
++  function change(event:Event){
++    const select=event.target as HTMLSelectElement
++    const next=Number(select.value) as Stage
++    select.value=String(stage.value)
++    return run({action:'scenario',stage:next})
++  }
++  onMounted(()=>run())
++  return {state,stage,busy,error,invoiceUrl,change,refresh:()=>run(),advance:()=>run({action:'advance'})}
++}
+diff --git a/src/composables/usePositions.ts b/src/composables/usePositions.ts
+new file mode 100644
+index 0000000..7515fdd
+--- /dev/null
++++ b/src/composables/usePositions.ts
+@@ -0,0 +1,14 @@
++import {computed,ref,watch} from 'vue'
++import type {Snapshot,Item} from '../api/orders'
++
++export function usePositions(order:()=>Snapshot){
++  const filter=ref<'all'|Item['status']>('all')
++  watch(order,()=>{filter.value='all'})
++  const filters=computed(()=>[
++    {key:'all',name:'Все',count:order().items.length},
++    {key:'matched',name:'Подобраны',count:order().count},
++    {key:'pending',name:'В подборе',count:order().pending}
++  ] as const)
++  const rows=computed(()=>order().items.filter(i=>filter.value==='all'||filter.value===i.status))
++  return {filter,filters,rows}
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000..34cbf1c
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,5 @@
++import {createApp} from 'vue'
++import App from './App.vue'
++import './style.css'
++
++createApp(App).mount('#app')
+diff --git a/src/style.css b/src/style.css
+new file mode 100644
+index 0000000..3e2f37a
+--- /dev/null
++++ b/src/style.css
+@@ -0,0 +1,100 @@
++*{box-sizing:border-box}
++:root{--blue:#2456e5;--line:#e2e7ef;--muted:#5e6c82}
++body{margin:0;background:#f4f6fa;color:#152039;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
++.wrap{width:min(1180px,92%);margin:auto}
++.flex,strong,button,a,label{display:flex;align-items:center;gap:10px}
++.flex{justify-content:space-between}
++header{background:white;border-bottom:1px solid var(--line)}
++header .wrap{height:74px}
++strong{font-size:27px;letter-spacing:-1px}
++.caption{margin-right:auto;border-left:1px solid var(--line);padding-left:20px;margin-left:10px;color:var(--muted)}
++button,select,a{font:inherit;cursor:pointer;color:inherit;background:none;border:0;font-weight:550;font-size:14px}
++button:disabled{opacity:.55;cursor:default}
++svg:not([width]){width:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
++#company:hover,button:hover{color:var(--blue)}
++.title{margin:32px 0 22px}
++h1,h2,p,ol{margin:0}
++h1{font-size:34px;letter-spacing:-1.3px}
++h2{font-size:22px;letter-spacing:-.55px}
++label{color:var(--muted);font-size:13px}
++select{padding:9px 12px;border:1px solid #d8dee9;border-radius:9px;background:white;color:#24324a}
++#overview{display:grid;grid-template-columns:1fr 354px;gap:20px;margin-bottom:24px}
++section,dialog{border-radius:18px;border:1px solid var(--line);background:white;box-shadow:0 3px 6px #14296304;overflow:hidden}
++.status{padding:26px 30px;display:flex;flex-direction:column;justify-content:space-between;gap:23px}
++ol{display:flex;padding:0;list-style:none}
++li{flex:1;position:relative;font-size:13px;font-weight:550;color:var(--muted)}
++li:last-child{flex:0}
++li:not(:last-child):after{content:"";position:absolute;top:15px;left:39px;right:8px;height:2px;background:var(--line)}
++li.done:after,.done i{background:var(--blue)}
++i{display:grid;place-items:center;font:600 14px Arial;background:#edf0f5;border-radius:50%;width:32px;height:32px;margin-bottom:8px}
++.done i{color:white}
++.now,.detail button{color:var(--blue)}
++.now i{box-shadow:0 0 0 5px #eaf0ff;background:white;border:2px solid}
++.detail{border-top:1px solid var(--line);padding-top:18px}
++.detail button{padding:0;margin-top:12px}
++.detail button:hover{text-decoration:underline}
++p{color:var(--muted);font-size:14px;margin-top:5px;max-width:62ch}
++.bill{padding:24px;background:linear-gradient(115deg,#e7efff,#f1f5ff);border-color:#d4e1ff;font-size:14px;font-weight:550;display:flex;flex-direction:column}
++.bill strong{font-size:34px;margin-top:16px}
++.bill p{font-weight:400;margin:3px 0 18px;color:#445679}
++small{display:inline-block;color:#8a510b;background:#fff1d8;border-radius:7px;padding:4px 9px;font-size:12px;font-weight:600}
++a{background:var(--blue);color:white;text-decoration:none;justify-content:center;padding:13px;border-radius:10px;margin-top:auto}
++a:hover{background:#1742b9}
++a span{font-size:11px;border:1px solid #ffffff70;padding:1px 4px;border-radius:4px}
++.tools{padding:22px 26px}
++#filters{display:flex;background:#f1f4f8;border-radius:10px;padding:4px}
++#filters button{padding:7px 13px;border-radius:7px;color:var(--muted);gap:6px;font-size:13px}
++#filters b{font-size:12px}
++#filters [aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 4px #15203920}
++.row{display:grid;grid-template-columns:3% 23% 26% 8% 10% 11% 19%;align-items:start;padding:21px 26px;border-top:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
++.row>:nth-child(2),.row>:nth-child(3){padding-right:24px}
++.row>:nth-child(3){font-weight:550}
++.row>:nth-child(n+4){text-align:right}
++.row>:last-child{color:var(--muted)}
++.head{background:#f8f9fc;padding-block:13px;color:var(--muted);font-size:12px;font-weight:550}
++.number,em,footer,dt{color:var(--muted);font-size:13px}
++em{display:block;font-style:normal;margin-top:4px;font-weight:400}
++article:hover{background:#fafcff}
++footer{text-align:center;padding:28px}
++dialog{width:min(430px,94vw);padding:26px}
++dialog::backdrop{background:#10204266}
++form button{float:right;font-size:22px}
++dd{margin:2px 0 12px;font-weight:550}
++@media(max-width:1050px){
++#overview{grid-template-columns:1fr 320px;gap:12px}
++.status,.bill{padding:20px}
++li{font-size:12px}
++.row{padding-inline:16px;grid-template-columns:4% 21% 24% 8% 11% 12% 20%}
++}
++@media(max-width:900px){
++#overview{grid-template-columns:1fr}
++.caption,.head{display:none}
++.tools,.title{flex-wrap:wrap}
++.row{grid-template-columns:repeat(3,1fr);gap:14px;padding:20px;position:relative}
++.number{position:absolute;right:18px;top:18px}
++.row div,.row>:last-child{grid-column:1/-1}
++.row>:nth-child(n+4){text-align:left}
++.row [data-label]:before{content:attr(data-label);display:block;color:var(--muted);font-size:12px;font-weight:400;margin-bottom:3px}
++.row>:last-child:before{display:inline;margin-right:8px}
++.row div:nth-child(3){border-left:3px solid #aec6ff;padding-left:12px}
++}
++@media(max-width:600px){
++header .wrap{height:62px}
++strong{font-size:21px;gap:6px}
++#company{font-size:12px;gap:4px;padding:0;text-align:left}
++#company svg{display:none}
++.title{margin:20px 0 15px}
++h1{font-size:27px}
++h2{font-size:19px}
++.tools{padding:17px}
++#filters{width:100%;justify-content:space-between}
++#filters button{font-size:12px;padding:7px 4px;gap:3px}
++ol{display:grid;gap:10px}
++li{display:flex;align-items:center;gap:12px;font-size:14px}
++i{width:24px;height:24px;margin:0;font-size:12px}
++li:not(:last-child):after{top:25px;left:11px;width:2px;height:8px}
++.status{gap:16px}
++.bill strong{font-size:29px;margin-top:10px}
++.bill .flex{font-size:12px}
++}
++footer .docs,footer .docs:hover{display:inline-block;background:none;color:var(--blue);text-decoration:underline}
+diff --git a/storage.mjs b/storage.mjs
+deleted file mode 100644
+index 987d38a..0000000
+--- a/storage.mjs
++++ /dev/null
+@@ -1,43 +0,0 @@
+-// One isolated snapshot per anonymous demo. Compare-and-swap prevents lost updates.
+-export async function openStore(url, path = ':memory:') {
+-  if (url) {
+-    const {Pool} = await import('pg')
+-    const pool = new Pool({connectionString:url,max:4})
+-    await pool.query('CREATE TABLE IF NOT EXISTS snapshots (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, data JSONB NOT NULL, expires BIGINT NOT NULL)')
+-    return {
+-      async read(id) {
+-        const {rows} = await pool.query('SELECT data FROM snapshots WHERE id=$1 AND expires>$2',[id,Date.now()])
+-        return rows[0]?.data
+-      },
+-      async save(id, previous, data) {
+-        const now=Date.now()
+-        await pool.query('DELETE FROM snapshots WHERE expires <= $1',[now])
+-        const args=[id,data.revision,data,now+86400000]
+-        const result = previous===null
+-          ? await pool.query('INSERT INTO snapshots VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',args)
+-          : await pool.query('UPDATE snapshots SET revision=$2,data=$3,expires=$4 WHERE id=$1 AND revision=$5',[...args,previous])
+-        return result.rowCount===1
+-      },
+-      close:()=>pool.end()
+-    }
+-  }
+-  const {DatabaseSync}=await import('node:sqlite')
+-  const db=new DatabaseSync(path)
+-  db.exec('CREATE TABLE IF NOT EXISTS snapshots (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL, expires INTEGER NOT NULL)')
+-  return {
+-    async read(id) {
+-      const row=db.prepare('SELECT data FROM snapshots WHERE id=? AND expires>?').get(id,Date.now())
+-      return row && JSON.parse(row.data)
+-    },
+-    async save(id, previous, data) {
+-      const now=Date.now()
+-      db.prepare('DELETE FROM snapshots WHERE expires<=?').run(now)
+-      const args=[data.revision,JSON.stringify(data),now+86400000,id]
+-      const result=previous===null
+-        ? db.prepare('INSERT OR IGNORE INTO snapshots(revision,data,expires,id) VALUES(?,?,?,?)').run(...args)
+-        : db.prepare('UPDATE snapshots SET revision=?,data=?,expires=? WHERE id=? AND revision=?').run(...args,previous)
+-      return result.changes===1
+-    },
+-    close:()=>db.close()
+-  }
+-}
+diff --git a/style.css b/style.css
+deleted file mode 100644
+index a4f4319..0000000
+--- a/style.css
++++ /dev/null
+@@ -1,99 +0,0 @@
+-*{box-sizing:border-box}
+-:root{--blue:#2456e5;--line:#e2e7ef;--muted:#5e6c82}
+-body{margin:0;background:#f4f6fa;color:#152039;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+-.wrap{width:min(1180px,92%);margin:auto}
+-.flex,strong,button,a,label{display:flex;align-items:center;gap:10px}
+-.flex{justify-content:space-between}
+-header{background:white;border-bottom:1px solid var(--line)}
+-header .wrap{height:74px}
+-strong{font-size:27px;letter-spacing:-1px}
+-.caption{margin-right:auto;border-left:1px solid var(--line);padding-left:20px;margin-left:10px;color:var(--muted)}
+-button,select,a{font:inherit;cursor:pointer;color:inherit;background:none;border:0;font-weight:550;font-size:14px}
+-button:disabled{opacity:.55;cursor:default}
+-svg:not([width]){width:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+-#company:hover,button:hover{color:var(--blue)}
+-.title{margin:32px 0 22px}
+-h1,h2,p,ol{margin:0}
+-h1{font-size:34px;letter-spacing:-1.3px}
+-h2{font-size:22px;letter-spacing:-.55px}
+-label{color:var(--muted);font-size:13px}
+-select{padding:9px 12px;border:1px solid #d8dee9;border-radius:9px;background:white;color:#24324a}
+-#overview{display:grid;grid-template-columns:1fr 354px;gap:20px;margin-bottom:24px}
+-section,dialog{border-radius:18px;border:1px solid var(--line);background:white;box-shadow:0 3px 6px #14296304;overflow:hidden}
+-.status{padding:26px 30px;display:flex;flex-direction:column;justify-content:space-between;gap:23px}
+-ol{display:flex;padding:0;list-style:none}
+-li{flex:1;position:relative;font-size:13px;font-weight:550;color:var(--muted)}
+-li:last-child{flex:0}
+-li:not(:last-child):after{content:"";position:absolute;top:15px;left:39px;right:8px;height:2px;background:var(--line)}
+-li.done:after,.done i{background:var(--blue)}
+-i{display:grid;place-items:center;font:600 14px Arial;background:#edf0f5;border-radius:50%;width:32px;height:32px;margin-bottom:8px}
+-.done i{color:white}
+-.now,.detail button{color:var(--blue)}
+-.now i{box-shadow:0 0 0 5px #eaf0ff;background:white;border:2px solid}
+-.detail{border-top:1px solid var(--line);padding-top:18px}
+-.detail button{padding:0;margin-top:12px}
+-.detail button:hover{text-decoration:underline}
+-p{color:var(--muted);font-size:14px;margin-top:5px;max-width:62ch}
+-.bill{padding:24px;background:linear-gradient(115deg,#e7efff,#f1f5ff);border-color:#d4e1ff;font-size:14px;font-weight:550;display:flex;flex-direction:column}
+-.bill strong{font-size:34px;margin-top:16px}
+-.bill p{font-weight:400;margin:3px 0 18px;color:#445679}
+-small{display:inline-block;color:#8a510b;background:#fff1d8;border-radius:7px;padding:4px 9px;font-size:12px;font-weight:600}
+-a{background:var(--blue);color:white;text-decoration:none;justify-content:center;padding:13px;border-radius:10px;margin-top:auto}
+-a:hover{background:#1742b9}
+-a span{font-size:11px;border:1px solid #ffffff70;padding:1px 4px;border-radius:4px}
+-.tools{padding:22px 26px}
+-#filters{display:flex;background:#f1f4f8;border-radius:10px;padding:4px}
+-#filters button{padding:7px 13px;border-radius:7px;color:var(--muted);gap:6px;font-size:13px}
+-#filters b{font-size:12px}
+-#filters [aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 4px #15203920}
+-.row{display:grid;grid-template-columns:3% 23% 26% 8% 10% 11% 19%;align-items:start;padding:21px 26px;border-top:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
+-.row>:nth-child(2),.row>:nth-child(3){padding-right:24px}
+-.row>:nth-child(3){font-weight:550}
+-.row>:nth-child(n+4){text-align:right}
+-.row>:last-child{color:var(--muted)}
+-.head{background:#f8f9fc;padding-block:13px;color:var(--muted);font-size:12px;font-weight:550}
+-.number,em,footer,dt{color:var(--muted);font-size:13px}
+-em{display:block;font-style:normal;margin-top:4px;font-weight:400}
+-article:hover{background:#fafcff}
+-footer{text-align:center;padding:28px}
+-dialog{width:min(430px,94vw);padding:26px}
+-dialog::backdrop{background:#10204266}
+-form button{float:right;font-size:22px}
+-dd{margin:2px 0 12px;font-weight:550}
+-@media(max-width:1050px){
+-#overview{grid-template-columns:1fr 320px;gap:12px}
+-.status,.bill{padding:20px}
+-li{font-size:12px}
+-.row{padding-inline:16px;grid-template-columns:4% 21% 24% 8% 11% 12% 20%}
+-}
+-@media(max-width:900px){
+-#overview{grid-template-columns:1fr}
+-.caption,.head{display:none}
+-.tools,.title{flex-wrap:wrap}
+-.row{grid-template-columns:repeat(3,1fr);gap:14px;padding:20px;position:relative}
+-.number{position:absolute;right:18px;top:18px}
+-.row div,.row>:last-child{grid-column:1/-1}
+-.row>:nth-child(n+4){text-align:left}
+-.row [data-label]:before{content:attr(data-label);display:block;color:var(--muted);font-size:12px;font-weight:400;margin-bottom:3px}
+-.row>:last-child:before{display:inline;margin-right:8px}
+-.row div:nth-child(3){border-left:3px solid #aec6ff;padding-left:12px}
+-}
+-@media(max-width:600px){
+-header .wrap{height:62px}
+-strong{font-size:21px;gap:6px}
+-#company{font-size:12px;gap:4px;padding:0;text-align:left}
+-#company svg{display:none}
+-.title{margin:20px 0 15px}
+-h1{font-size:27px}
+-h2{font-size:19px}
+-.tools{padding:17px}
+-#filters{width:100%;justify-content:space-between}
+-#filters button{font-size:12px;padding:7px 4px;gap:3px}
+-ol{display:grid;gap:10px}
+-li{display:flex;align-items:center;gap:12px;font-size:14px}
+-i{width:24px;height:24px;margin:0;font-size:12px}
+-li:not(:last-child):after{top:25px;left:11px;width:2px;height:8px}
+-.status{gap:16px}
+-.bill strong{font-size:29px;margin-top:10px}
+-.bill .flex{font-size:12px}
+-}
+diff --git a/test.mjs b/test.mjs
+index d99d7ef..f5044a4 100644
+--- a/test.mjs
++++ b/test.mjs
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict'
+ import {readFileSync} from 'node:fs'
+-import {view,money} from './model.mjs'
++import {view,money} from './backend/domain/order.mjs'
+ const order=JSON.parse(readFileSync('order.json'))
+ const initial=view(order,0)
+ assert.equal(initial.total,null)
+@@ -18,8 +18,8 @@ for(const stage of [1,2,3]){
+ assert.equal(readFileSync(order.invoice.filename).subarray(0,5).toString(),'%PDF-')
+ 
+ import test from 'node:test'
+-import {api} from './api.mjs'
+-import {openStore} from './storage.mjs'
++import {api} from './backend/http/orders.mjs'
++import {openStore} from './backend/db/store.mjs'
+ test('API: isolated sessions, approval, concurrency and invoice',async t=>{
+   const store=await openStore(process.env.TEST_DATABASE_URL)
+   t.after(()=>store.close())
+@@ -45,3 +45,18 @@ test('API: isolated sessions, approval, concurrency and invoice',async t=>{
+   await call(cookie,'/scenario',{stage:0,revision:2})
+   assert.equal((await call(cookie,'/invoice')).status,409)
+ })
++
++test('PostgreSQL migrations are repeatable and preserve existing rows',{skip:!process.env.TEST_DATABASE_URL},async t=>{
++  const {Pool}=await import('pg')
++  const {migrate}=await import('./backend/db/migrate.mjs')
++  const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL})
++  t.after(()=>pool.end())
++  const before=await pool.query('SELECT * FROM snapshots ORDER BY id')
++  assert.ok(before.rowCount>0)
++  assert.deepEqual(await migrate(pool),[])
++  const after=await pool.query('SELECT * FROM snapshots ORDER BY id')
++  assert.deepEqual(after.rows,before.rows)
++  assert.deepEqual((await pool.query('SELECT name FROM schema_migrations ORDER BY name')).rows.map(r=>r.name),
++    ['001_snapshots.sql','002_expiration.sql'])
++  assert.ok((await pool.query("SELECT to_regclass('snapshots_expiration_idx') AS idx")).rows[0].idx)
++})
+diff --git a/tsconfig.json b/tsconfig.json
+new file mode 100644
+index 0000000..c9c0d6a
+--- /dev/null
++++ b/tsconfig.json
+@@ -0,0 +1,9 @@
++{
++  "compilerOptions": {
++    "strict": true, "target": "ES2022", "module": "ESNext",
++    "moduleResolution":"Bundler","isolatedModules":true,"skipLibCheck":true,
++    "resolveJsonModule":true,"allowJs":true,"noEmit":true,
++    "types":["vite/client","node"]
++  },
++  "include":["src/**/*.ts","src/**/*.vue","vite.config.ts","playwright.config.ts","e2e/**/*.ts"]
++}
+diff --git a/vite.config.ts b/vite.config.ts
+new file mode 100644
+index 0000000..d829338
+--- /dev/null
++++ b/vite.config.ts
+@@ -0,0 +1,8 @@
++import {defineConfig} from 'vite'
++import vue from '@vitejs/plugin-vue'
++
++export default defineConfig({
++  plugins:[vue()],
++  base:'./',
++  server:{proxy:{'/api':'http://127.0.0.1:8080','/docs':'http://127.0.0.1:8080'}}
++})
